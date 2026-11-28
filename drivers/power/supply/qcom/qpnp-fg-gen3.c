@@ -5962,7 +5962,7 @@ static int calculate_average_current(struct fg_chip *chip)
 	}
 
 unchanged:
-	pr_info("current_now_ma=%d averaged_iavg_ma=%d\n",
+	pr_debug("current_now_ma=%d averaged_iavg_ma=%d\n",
 				chip->param.batt_ma, chip->param.batt_ma_avg);
 	return chip->param.batt_ma_avg;
 }
@@ -6067,7 +6067,7 @@ static void soc_monitor_work(struct work_struct *work)
 
 	fg_battery_soc_smooth_tracking(chip);
 
-	pr_info("soc:%d, raw_soc:%d, c:%d, s:%d\n",
+	pr_debug("soc:%d, raw_soc:%d, c:%d, s:%d\n",
 				chip->param.batt_soc, chip->param.batt_raw_soc,
 				chip->param.batt_ma, chip->charge_status);
 	schedule_delayed_work(&chip->soc_monitor_work,
