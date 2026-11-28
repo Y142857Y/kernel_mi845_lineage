@@ -305,15 +305,15 @@ ksyscall_exec:;
 
 static __always_inline void ksu_sucompat_user_execve(const char __user **filename_user, void *restrict argv, void *restrict envp, const char *syscall_name)
 {
-	ksu_adb_root_execve(nullptr, filename_user, envp);
-	ksu_preinit_execve(nullptr, filename_user, argv, envp);
-
+	// is_su_allowed() is just a couple of thread-flag tests / one uid compare,
+	// so run it before the adb_root + preinit branches: for every execve that
+	// is not a managed task this saves two calls outright.
 	if (!is_su_allowed((const void **)filename_user))
-		return;
+		goto preinit;
 
 	ksu_sulog_emit_sucompat_pre(nullptr, *filename_user, argv);
 	if (!is_user_filename_su(filename_user))
-		return;
+		goto preinit;
 
 	if (!!escape_with_root_profile())
 		return;
@@ -327,9 +327,14 @@ static __always_inline void ksu_sucompat_user_execve(const char __user **filenam
 	pr_info("su_compat: %s su->sh!%s\n", syscall_name, (is_compat_task()) ? " [compat]" : "" );
 	*filename_user = sh_user_path();
 	return;
+
+preinit:
+	// these are needed on plain execve too, they have their own gates inside
+	ksu_adb_root_execve(nullptr, filename_user, envp);
+	ksu_preinit_execve(nullptr, filename_user, argv, envp);
 }
 
-static __always_inline void ksu_sucompat_user_common(const char __user **filename_user, const char *syscall_name)
+static __always_inline void ksu_sucompat_user_common(const char __user **filename_user, const char *syscall_name, const char sulog_sym)
 {
 	if (!is_su_allowed((const void **)filename_user))
 		return;
@@ -337,10 +342,8 @@ static __always_inline void ksu_sucompat_user_common(const char __user **filenam
 	if (!is_user_filename_su(filename_user))
 		return;
 
-	if (!__builtin_strcmp(syscall_name, "sys_faccessat"))
-		write_sulog('a');
-	if (!__builtin_strcmp(syscall_name, "sys_newfstatat"))
-		write_sulog('s');
+	// caller passes the sulog symbol, saves two strcmp per syscall
+	write_sulog(sulog_sym);
 
 	pr_info("su_compat: %s su->sh!%s\n", syscall_name, (is_compat_task()) ? " [compat]" : "" );
 	*filename_user = sh_user_path();
@@ -350,14 +353,14 @@ static __always_inline void ksu_sucompat_user_common(const char __user **filenam
 // sys_faccessat
 SUCOMPAT_HOOK_TYPE ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode, int *__unused_flags)
 {
-	ksu_sucompat_user_common(filename_user, "sys_faccessat");
+	ksu_sucompat_user_common(filename_user, "sys_faccessat", 'a');
 	return 0;
 }
 
 // sys_newfstatat, sys_fstat64
 SUCOMPAT_HOOK_TYPE ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags)
 {
-	ksu_sucompat_user_common(filename_user, "sys_newfstatat");
+	ksu_sucompat_user_common(filename_user, "sys_newfstatat", 's');
 	return 0;
 }
 

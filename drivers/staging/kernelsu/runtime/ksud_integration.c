@@ -291,11 +291,23 @@ append_module_rc:
 }
 #endif
 
+/**
+ * cheap prefilter: we are only interested in `init-like` process
+ * catch generic_init, init
+ *
+ * this lives on its own so the syscall hot paths can run it *before*
+ * fget()/fput(). close to every read/newfstat on the system belongs to
+ * something that is not init, so doing the comm check first lets us skip
+ * the whole file refcount dance for them.
+ */
+static __always_inline bool is_init_comm(void)
+{
+	return strstr(current->comm, "init") != nullptr;
+}
+
 static bool is_init_rc(struct file *fp)
 {
-	// we are only interested in `init-like` process
-	// catch generic_init, init
-	if (!strstr(current->comm, "init")) {
+	if (!is_init_comm()) {
 		return false;
 	}
 
@@ -377,6 +389,10 @@ static noinline void ksu_handle_sys_read_fd(unsigned int fd)
 	if (likely(!ksu_vfs_read_hook))
 		return;
 
+	// bail on the cheap comm test before paying for fget/fput
+	if (likely(!is_init_comm()))
+		return;
+
 	struct file *file = fget(fd);
 	if (!file) {
 		return;
@@ -390,6 +406,10 @@ static noinline void ksu_handle_sys_read_fd(unsigned int fd)
 static inline void ksu_common_newfstat_ret(unsigned int fd_int, void **statbuf_ptr, 
 			const int type, const char *syscall_name)
 {
+	// bail on the cheap comm test before paying for fget/fput
+	if (likely(!is_init_comm()))
+		return;
+
 	struct file *file = fget(fd_int);
 	if (!file)
 		return;
